@@ -18,45 +18,6 @@ import reactor.core.publisher.Mono;
 
 /**
  * ============================================================================
- * GLOBAL FILTER eka kiyanne mokakda?
- * ============================================================================
- * Gateway ekata enawa request okkomawa (user-service, inventory, order ... route eka mokakwath
- * wenna) meke pass wenawa. "GlobalFilter" kiyanne e okkoma routes walata ekama welawata
- * apply wena filter ekak. Route ekakin ekak wenama filter dala inna ona naha.
- *
- * Apita ona unne: token eka verify unata passe, user ge details (id, email, roles) downstream
- * services (inventory, order) walata yawanna. Eka thamai me filter eka karanne.
- *
- * Pawichchi karana widiya:
- *   1. class eka "implements GlobalFilter"   -> filter(...) method eka liyanna ona
- *   2. @Component dammama Spring ekama eka gateway ekata register karagannawa (wenama config ona naha)
- *   3. "implements Ordered" + getOrder() -> mokak kalin run wenna ona kiyala kiyanawa
- *
- * ============================================================================
- * Request eka yana yata (flow)
- * ============================================================================
- *   Client  --(Authorization: Bearer <token>)-->  [SecurityConfig: token verify]
- *                                                       |  (verify unoth user wa SecurityContext ekata danawa)
- *                                                       |
- *                                                       v
- *                                        [JwtHeaderFilter: me class eka]
- *                                          token eken id/email/roles gaththa
- *                                          X-User-Id / X-User-Email / X-User-Roles headers add karanawa
- *                                                       |
- *                                                       v
- *                                       inventory-service / order-service
- *                                       (e headers balala user wa therum ganna)
- *
- * Header walin yawana user details:
- *   X-User-Id    <- token eke claim "userId"
- *   X-User-Email <- token eke "sub" (user-service eka email eka subject widiyata danne)
- *   X-User-Roles <- token eke claim "roles" (comma walin, e.g. "BUYER" or "ADMIN,BUYER")
- *
-
-
-
-/**
- * ============================================================================
  * WHAT IS A GLOBAL FILTER?
  * ============================================================================
  * Every request that reaches the gateway (to user-service, inventory, order, ... whichever
