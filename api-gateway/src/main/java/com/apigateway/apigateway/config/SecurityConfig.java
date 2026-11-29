@@ -47,7 +47,7 @@ import reactor.core.publisher.Mono;
  *   2. Every other request (anyExchange) must carry "Authorization: Bearer <token>".
  *   3. The token is verified by jwtDecoder() (signature, expiry, type=access).
  *   4. If valid, the request continues to JwtHeaderFilter (a GlobalFilter), which adds the
- *      X-User-* headers and forwards the request to the target service.
+ *        X-User-* headers and forwards the request to the target service.
  *   5. If invalid or missing, jsonEntryPoint() returns {"error":"Unauthorized",...} (HTTP 401).
  *      (This is where the "Unauthorized" JSON for /api/categories comes from.)
  */
