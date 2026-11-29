@@ -15,6 +15,10 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
 
     @Query(value="SELECT* FROM products WHERE id=?1 " ,nativeQuery = true)
     Product getProductById(long id);
+
+    @Query(value="SELECT* FROM products WHERE sku=?1 " ,nativeQuery = true)
+    Product getProductBySku(String sku);
+
     @Modifying(clearAutomatically = true)
     @Transactional
     @Query(value = "UPDATE products SET quantity_available = quantity_available + ?2 WHERE id = ?1", nativeQuery = true)
@@ -32,7 +36,7 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
 
     @Modifying(clearAutomatically = true)
     @Transactional
-    @Query(value = "UPDATE products SET quantity_available = quantity_available - ?2, quantity_reserved = quantity_reserved + ?2 WHERE id = ?1", nativeQuery = true)
+    @Query(value = "UPDATE products SET quantity_available = quantity_available - ?2, quantity_reserved = quantity_reserved + ?2 WHERE id = ?1 AND quantity_available >= ?2", nativeQuery = true)
     int reserveStock(Long id, int qty);
 
     @Modifying(clearAutomatically = true)

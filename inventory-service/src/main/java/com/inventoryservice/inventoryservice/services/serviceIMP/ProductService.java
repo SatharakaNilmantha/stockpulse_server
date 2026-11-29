@@ -3,6 +3,7 @@ package com.inventoryservice.inventoryservice.services.serviceIMP;
 import com.inventoryservice.inventoryservice.entity.StockMovement;
 import com.inventoryservice.inventoryservice.dto.ProductDto;
 import com.inventoryservice.inventoryservice.dto.StockAdjustRequest;
+import com.inventoryservice.inventoryservice.dto.StockBatchRequest;
 import com.inventoryservice.inventoryservice.dto.StockOperationRequest;
 import com.inventoryservice.inventoryservice.entity.Product;
 import com.inventoryservice.inventoryservice.exception.NotFoundException;
@@ -109,40 +110,50 @@ public class ProductService implements ProductServices {
         }
     }
 
-
+    @Override
     public List<ProductDto> getAllProducts() {
         return productRepository.findAll().stream()
                 .filter(Product::getIsActive)
                 .map(p -> modelMapper.map(p, ProductDto.class))
                 .collect(Collectors.toList());
     }
-
+    @Override
     public ProductDto getProductById(Long id) {
-        Product p = productRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Product not found"));
-        return modelMapper.map(p, ProductDto.class);
-    }
+        Product product = productRepository.getProductById(id);
 
+         if (product == null) {
+             throw new NotFoundException("Product not found");
+         }
+        return modelMapper.map(product, ProductDto.class);
+    }
+    @Override
     public ProductDto getProductBySku(String sku) {
-        Product p = productRepository.findBySku(sku)
-                .orElseThrow(() -> new RuntimeException("Product not found"));
-        return modelMapper.map(p, ProductDto.class);
+        Product product = productRepository.getProductBySku(sku);
+
+        if (product == null) {
+            throw new NotFoundException("Product not found");
+        }
+        return modelMapper.map(product, ProductDto.class);
     }
+    @Override
+    public ProductDto updateProduct(Long id, ProductDto productDto) {
 
-    public ProductDto updateProduct(Long id, ProductDto dto) {
-        Product product = productRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Product not found"));
+        Product product = productRepository.getProductById(id);
 
-        product.setName(dto.getName());
-        product.setDescription(dto.getDescription());
-        product.setCategoryId(dto.getCategoryId());
-        product.setPrice(dto.getPrice());
-        product.setLowStockThreshold(dto.getLowStockThreshold());
-        product.setImageUrl(dto.getImageUrl());
+        if (product == null) {
+            throw new NotFoundException("Product not found");
+        }
+
+        product.setName(productDto.getName());
+        product.setDescription(productDto.getDescription());
+        product.setCategoryId(productDto.getCategoryId());
+        product.setPrice(productDto.getPrice());
+        product.setLowStockThreshold(productDto.getLowStockThreshold());
+        product.setImageUrl(productDto.getImageUrl());
 
         return modelMapper.map(productRepository.save(product), ProductDto.class);
     }
-
+    @Override
     public String softDeleteProduct(Long id) {
         if (!productRepository.existsById(id)) throw new RuntimeException("Product not found");
         productRepository.softDeleteProduct(id);
@@ -211,6 +222,7 @@ public class ProductService implements ProductServices {
 
 
     // --- MANUAL STOCK ADJUSTMENT (Manager) ---
+    @Override
     @Transactional
     public String adjustStockManually(Long id, StockAdjustRequest req, Long userId) {
         Product product = productRepository.getProductById(id);
@@ -239,6 +251,7 @@ public class ProductService implements ProductServices {
     }
 
     // --- INTERNAL OPERATIONS (Called by Order Service) ---
+    @Override
     @Transactional
     public String reserveStock(StockOperationRequest req) {
         Product product = productRepository.getProductById(req.getProductId());
@@ -247,22 +260,31 @@ public class ProductService implements ProductServices {
             throw new NotFoundException("Product not found");
         }
 
+        String insufficient = "Insufficient stock for product: " + product.getName()
+                + " (available: " + product.getQuantityAvailable() + ", requested: " + req.getQuantity() + ")";
+
+        // IllegalArgumentException -> handled by GlobalExceptionHandler as 400 Bad Request with this message
         if (product.getQuantityAvailable() < req.getQuantity()) {
-            throw new RuntimeException("Insufficient stock for product: " + product.getName());
+            throw new IllegalArgumentException(insufficient);
         }
 
-        productRepository.reserveStock(req.getProductId(), req.getQuantity());
+        // The UPDATE only succeeds while quantity_available >= qty (atomic), so two orders at the same
+        // time cannot both take the last items. 0 rows updated = someone else got there first.
+        int updated = productRepository.reserveStock(req.getProductId(), req.getQuantity());
+        if (updated == 0) {
+            throw new IllegalArgumentException(insufficient);
+        }
         logMovement(req.getProductId(), StockMovement.MovementType.RESERVE, req.getQuantity(), String.valueOf(req.getOrderId()), req.getPerformedBy(), "Order Reserved");
         return "Stock reserved";
     }
-
+    @Override
     @Transactional
     public String releaseStock(StockOperationRequest req) {
         productRepository.releaseStock(req.getProductId(), req.getQuantity());
         logMovement(req.getProductId(), StockMovement.MovementType.RELEASE, req.getQuantity(), String.valueOf(req.getOrderId()), req.getPerformedBy(), "Order Cancelled/Released");
         return "Stock released";
     }
-
+    @Override
     @Transactional
     public String confirmStock(StockOperationRequest req) {
         productRepository.confirmReservedStock(req.getProductId(), req.getQuantity());
@@ -270,7 +292,36 @@ public class ProductService implements ProductServices {
         return "Stock confirmed";
     }
 
+    // --- BATCH VERSIONS (used by order-service: one call per order, one transaction) ---
+    @Override
+    @Transactional
+    public String reserveBatch(StockBatchRequest req, Long performedBy) {
+        for (StockBatchRequest.Item item : req.getItems()) {
+            reserveStock(new StockOperationRequest(req.getOrderId(), item.getProductId(), item.getQuantity(), performedBy));
+        }
+        return "Stock reserved";
+    }
+
+    @Override
+    @Transactional
+    public String releaseBatch(StockBatchRequest req, Long performedBy) {
+        for (StockBatchRequest.Item item : req.getItems()) {
+            releaseStock(new StockOperationRequest(req.getOrderId(), item.getProductId(), item.getQuantity(), performedBy));
+        }
+        return "Stock released";
+    }
+
+    @Override
+    @Transactional
+    public String confirmBatch(StockBatchRequest req, Long performedBy) {
+        for (StockBatchRequest.Item item : req.getItems()) {
+            confirmStock(new StockOperationRequest(req.getOrderId(), item.getProductId(), item.getQuantity(), performedBy));
+        }
+        return "Stock confirmed";
+    }
+
     // --- AUDIT TRAIL ---
+    @Override
     public List<StockMovement> getMovements(Long productId) {
         return movementRepository.findByProductIdOrderByCreatedAtDesc(productId);
     }

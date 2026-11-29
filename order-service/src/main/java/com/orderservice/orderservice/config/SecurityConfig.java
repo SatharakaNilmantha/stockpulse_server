@@ -89,10 +89,11 @@ public class SecurityConfig {
             return given != null && MessageDigest.isEqual(secret, given.getBytes(StandardCharsets.UTF_8));
         }
         @Override
-        protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
-                throws ServletException, IOException {
+        protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain) throws ServletException, IOException {
+
             String email = request.getHeader("X-User-Email");
             String roles = request.getHeader("X-User-Roles");
+
             // Secret eka hari nam witharak X-User-* headers trust karanawa.
             // Direct port eken awa request walata secret naha -> authentication set wenne naha -> 401.
             if (fromGateway(request) && email != null && !email.isBlank()) {
@@ -104,8 +105,20 @@ public class SecurityConfig {
                                 // "ADMIN" -> "ROLE_ADMIN" (hasRole('ADMIN') wada karanna ROLE_ prefix eka ona)
                                 .map(r -> new SimpleGrantedAuthority("ROLE_" + r))
                                 .collect(Collectors.toList());
+
+                // OrderController.getCurrentUserId() reads the user id from getCredentials() (as a Long),
+                // so the id from the X-User-Id header must be stored there. (null credentials -> buyerId = null)
+                Long userId = null;
+                String idHeader = request.getHeader("X-User-Id");
+                if (idHeader != null) {
+                    try {
+                        userId = Long.valueOf(idHeader.trim());
+                    } catch (NumberFormatException ignored) {
+                        // leave null
+                    }
+                }
                 SecurityContextHolder.getContext().setAuthentication(
-                        new UsernamePasswordAuthenticationToken(email, null, authorities));
+                        new UsernamePasswordAuthenticationToken(email, userId, authorities));
             }
             chain.doFilter(request, response);
         }
