@@ -14,6 +14,10 @@ import java.util.Optional;
 @Repository
 public interface UserReository extends JpaRepository<User,Long> {
     boolean existsByEmail(String email);
+
+    // ACTIVE users that have the given role (used by notification-service to find the managers)
+    @Query("SELECT DISTINCT u FROM User u JOIN u.roles r WHERE r.name = ?1 AND u.isActive = true")
+    java.util.List<User> findActiveByRoleName(String roleName);
     Optional<User> findByEmail(String email);
     @Query(value="SELECT* FROM users WHERE email=?1 " ,nativeQuery = true)
     User getUserByEmail(String email);

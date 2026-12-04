@@ -7,6 +7,7 @@ import com.inventoryservice.inventoryservice.dto.StockBatchRequest;
 import com.inventoryservice.inventoryservice.dto.StockOperationRequest;
 import com.inventoryservice.inventoryservice.entity.Product;
 import com.inventoryservice.inventoryservice.exception.NotFoundException;
+import com.inventoryservice.inventoryservice.kafka.StockEventPublisher;
 import com.inventoryservice.inventoryservice.repository.CategoryRepository;
 import com.inventoryservice.inventoryservice.repository.ProductRepository;
 import com.inventoryservice.inventoryservice.repository.StockMovementRepository;
@@ -34,6 +35,8 @@ public class ProductService implements ProductServices {
     private StockMovementRepository movementRepository;
     @Autowired
     private ModelMapper modelMapper;
+    @Autowired
+    private StockEventPublisher stockEventPublisher;
 
     // --- CRUD ---
 
@@ -232,21 +235,27 @@ public class ProductService implements ProductServices {
         }
 
         String type = req.getMovementType().toUpperCase();
+        int oldQuantity = product.getQuantityAvailable();
+        int newQuantity = oldQuantity;
 
         if (type.equals("IN")) {
+            newQuantity = oldQuantity + req.getQuantity();
             productRepository.addStock(id, req.getQuantity());
         } else if (type.equals("OUT")) {
             if (product.getQuantityAvailable() < req.getQuantity()) {
                 throw new RuntimeException("Not enough stock");
             }
             productRepository.deductStock(id, req.getQuantity());
+            newQuantity = oldQuantity - req.getQuantity();
         } else if (type.equals("ADJUST")) {
             productRepository.adjustStock(id, req.getQuantity());
+            newQuantity = req.getQuantity();
         } else {
             throw new RuntimeException("Invalid movement type. Use IN, OUT, or ADJUST.");
         }
 
         logMovement(id, StockMovement.MovementType.valueOf(type), req.getQuantity(), "MANUAL", userId, req.getNotes());
+        stockEventPublisher.publishLowStockIfCrossed(product, oldQuantity, newQuantity);   // -> Kafka "stock-events"
         return "Stock updated successfully";
     }
 
@@ -275,6 +284,8 @@ public class ProductService implements ProductServices {
             throw new IllegalArgumentException(insufficient);
         }
         logMovement(req.getProductId(), StockMovement.MovementType.RESERVE, req.getQuantity(), String.valueOf(req.getOrderId()), req.getPerformedBy(), "Order Reserved");
+        // available stock went down by req.getQuantity(); tell managers when it crosses the low-stock threshold
+        stockEventPublisher.publishLowStockIfCrossed(product, product.getQuantityAvailable(), product.getQuantityAvailable() - req.getQuantity());
         return "Stock reserved";
     }
     @Override
