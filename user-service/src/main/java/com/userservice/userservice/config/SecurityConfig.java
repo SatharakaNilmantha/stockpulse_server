@@ -29,6 +29,8 @@ public class SecurityConfig {
                 .csrf().disable()
                 .authorizeRequests()
                 .antMatchers("/api/auth/**").permitAll()
+                // service-to-service only (NOT routed by the gateway); protected by X-Internal-Secret in InternalUserController
+                .antMatchers("/internal/**").permitAll()
 //                .antMatchers("/api/users/**").permitAll()
                 .anyRequest().authenticated()
                 .and()

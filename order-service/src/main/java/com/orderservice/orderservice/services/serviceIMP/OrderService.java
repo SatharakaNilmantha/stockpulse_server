@@ -148,7 +148,8 @@ public class OrderService implements OrderServices {
                 throw new IllegalArgumentException(reason == null || reason.isBlank() ? "Could not reserve stock" : reason);
             }
             // 500 / 401 / 503 ... -> include the response body, it contains the real reason from inventory
-            throw new ServiceCommunicationException("Failed to reserve stock: inventory returned " + status + " " + reason, e);
+            throw new ServiceCommunicationException(
+                    "Failed to reserve stock: inventory returned " + status + " " + reason, e);
         } catch (Exception e) {
             throw new ServiceCommunicationException("Failed to reserve stock: " + e.getMessage(), e);
         }
@@ -299,6 +300,17 @@ public class OrderService implements OrderServices {
             payload.put("orderNumber", order.getOrderNumber());
             payload.put("buyerId", order.getBuyerId());
             payload.put("status", order.getStatus().name());
+
+            // The buyer's e-mail is known only when the buyer himself triggers the event (place / cancel):
+            // the gateway sends it as X-User-Email and SecurityConfig stores it as the principal name.
+            // (For manager actions such as ORDER_STATUS_UPDATED the logged-in user is the manager, so it is skipped.)
+            if ("ORDER_PLACED".equals(eventType) || "ORDER_CANCELLED".equals(eventType)) {
+                org.springframework.security.core.Authentication auth =
+                        org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+                if (auth != null && auth.getName() != null) {
+                    payload.put("buyerEmail", auth.getName());
+                }
+            }
 
             OutboxEvent event = OutboxEvent.builder()
                     .aggregateType("Order")
